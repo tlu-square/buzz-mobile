@@ -11,6 +11,7 @@ import '../../shared/read_state/read_state_format.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import '../../shared/me/me_sync.dart';
+import '../../shared/settings/home_channel_recaps.dart';
 import '../../shared/theme/community_theme_preference.dart';
 import '../../shared/theme/theme_provider.dart';
 import '../../shared/read_state/read_state_provider.dart';
@@ -24,6 +25,7 @@ import '../channels/channel.dart';
 import '../channels/channels_page/messages_activity.dart';
 import '../../shared/relay/thread_reference.dart';
 import '../channels/channels_provider.dart';
+import '../channels/channel_mutes/channel_mutes_provider.dart';
 import '../channels/unread_badge/observed_unread_event.dart';
 
 /// One recap and the message read markers it covers.
@@ -532,9 +534,17 @@ final _unreadWindowsProvider = Provider((ref) {
   return <String, ({int revision, _UnreadWindow window})>{};
 });
 
-/// Solo and DM recaps and addressed activity for the active identity.
+/// Home's section order. Ordinary channel recaps come last: addressed
+/// activity outranks traffic that only bolds a channel.
+const _sectionOrder = ['DMs', 'Mentions', 'Solo', 'Thread replies', 'Channels'];
+
+/// DM, Solo and channel recaps and addressed activity for the active identity.
 final catchUpFeedProvider = Provider<List<CatchUpEntry>>((ref) {
   final channels = ref.watch(channelsProvider).asData?.value ?? [];
+  final channelRecaps = ref.watch(homeChannelRecaps);
+  final mutes = ref.watch(
+    channelMutesProvider.select((state) => state.store.channels),
+  );
   final reads = ref.watch(readStateProvider);
   final legacy = ref.watch(meGroupsProvider).asData?.value.channels ?? [];
   if (!reads.isReady) return [];
@@ -617,7 +627,13 @@ final catchUpFeedProvider = Provider<List<CatchUpEntry>>((ref) {
   }
 
   for (final c in joined.values) {
-    if (!c.isDm && !c.isSoloChat(legacy)) continue;
+    final solo = !c.isDm && c.isSoloChat(legacy);
+    // With channel recaps on, each unmuted stream channel gets one recap.
+    if (!c.isDm &&
+        !solo &&
+        (!channelRecaps || !c.isStream || mutes[c.id]?.muted == true)) {
+      continue;
+    }
     final window = windowFor(c);
     final events = window.events;
     if (c.isDm) {
@@ -665,6 +681,7 @@ final catchUpFeedProvider = Provider<List<CatchUpEntry>>((ref) {
     }
     if (events.isEmpty) continue;
     final latest = events.first;
+    final oldestFirst = events.reversed.toList();
     result.add((
       id: 'source:${c.id}',
       channel: c,
@@ -675,10 +692,11 @@ final catchUpFeedProvider = Provider<List<CatchUpEntry>>((ref) {
       threadId: isBroadcastReply(latest.tags)
           ? null
           : threadReferenceOf(latest.tags).parentId,
-      section: 'Solo',
-      source: c.name,
-      title: c.name,
-      channelMessages: [latest],
+      section: solo ? 'Solo' : 'Channels',
+      source: solo ? c.name : '#${c.name}',
+      title: solo ? c.name : '#${c.name}',
+      // A channel recap previews its newest unread posts, oldest first.
+      channelMessages: solo ? [latest] : oldestFirst,
       message: latest.content,
       tags: latest.tags,
       author: latest.pubkey,
@@ -693,10 +711,15 @@ final catchUpFeedProvider = Provider<List<CatchUpEntry>>((ref) {
         .watch(_unreadConversationActivityProvider)
         .where((item) => !item.channel.isDm),
   );
+  int rank(String section) {
+    final index = _sectionOrder.indexOf(section);
+    return index == -1 ? _sectionOrder.length : index;
+  }
+
   result.sort(
     (a, b) => a.section == b.section
         ? b.at.compareTo(a.at)
-        : a.section.compareTo(b.section),
+        : rank(a.section).compareTo(rank(b.section)),
   );
   return result;
 });

@@ -26,6 +26,7 @@ import 'package:buzz/features/channels/channels_provider.dart';
 import 'package:buzz/features/channels/unread_badge/observed_unread_event.dart';
 import 'package:buzz/features/home/catch_up_page.dart';
 import 'package:buzz/features/home/catch_up_feed.dart';
+import 'package:buzz/shared/settings/home_channel_recaps.dart';
 import 'package:buzz/shared/profile/user_cache_provider.dart';
 import 'package:buzz/shared/profile/user_profile.dart';
 import 'package:buzz/shared/read_state/read_state_provider.dart';
@@ -940,14 +941,69 @@ void main() {
     expect(readCount('reader'), 0);
   });
 
-  testWidgets('ordinary unread channel posts stay off Home', (tester) async {
+  testWidgets('ordinary unread channel posts join Home only when chosen', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(500, 1200));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
     await _openHome(tester, extraChannel: true);
     final container = ProviderScope.containerOf(
       tester.element(find.byType(CatchUpPage)),
     );
+    // Off by default: Home lists only addressed activity and Solo updates.
     expect(
       container.read(catchUpFeedProvider).map((entry) => entry.section),
       unorderedEquals(['Mentions', 'Solo', 'Thread replies']),
+    );
+
+    // Choosing channel messages adds one recap per channel, after the rest.
+    await container.read(homeChannelRecaps.notifier).setEnabled(true);
+    await tester.pumpAndSettle();
+    expect(
+      (await SharedPreferences.getInstance()).getBool('home-channel-recaps'),
+      isTrue,
+    );
+    final feed = container.read(catchUpFeedProvider);
+    expect(feed.map((entry) => entry.section).toList(), [
+      'Mentions',
+      'Solo',
+      'Thread replies',
+      'Channels',
+      'Channels',
+    ]);
+    // A recap previews the channel's unread posts, oldest first, and leaves
+    // addressed messages to their own cards.
+    final design = feed.singleWhere((entry) => entry.id == 'source:design');
+    expect(design.channelMessages.map((e) => e.id), ['earlier', 'design']);
+    expect(
+      feed
+          .singleWhere((entry) => entry.id == 'source:mobile')
+          .channelMessages
+          .map((e) => e.id),
+      ['mobile'],
+    );
+    expect(find.text('2 channels'), findsOneWidget);
+
+    // Swiping a recap reads the channel's ordinary posts through its newest.
+    await tester.tap(find.text('2 channels'));
+    await tester.pumpAndSettle();
+    final card = find.byKey(const ValueKey('source:design'));
+    await tester.drag(card, Offset(-tester.getSize(card).width, 0));
+    await tester.pumpAndSettle();
+    expect(container.read(readStateProvider).contexts, {
+      'activity:design': 100,
+    });
+    expect(
+      container.read(catchUpFeedProvider).map((entry) => entry.id),
+      isNot(contains('source:design')),
+    );
+
+    // Turning it back off removes the remaining channel recap.
+    await container.read(homeChannelRecaps.notifier).setEnabled(false);
+    await tester.pumpAndSettle();
+    expect(
+      container.read(catchUpFeedProvider).map((entry) => entry.section),
+      isNot(contains('Channels')),
     );
   });
 

@@ -1,4 +1,5 @@
 import '../../shared/settings/follow_up_behavior.dart';
+import '../../shared/settings/home_channel_recaps.dart';
 import '../../shared/widgets/buzz_setting_menu.dart';
 import 'package:buzz/shared/widgets/feedback_snackbar.dart';
 import 'package:buzz/shared/widgets/adaptive_conversation_pane.dart';
@@ -113,6 +114,7 @@ class SettingsPage extends HookConsumerWidget {
       ('Follow-up behavior', const _FollowUpSetting()),
       if (_notificationsVisible(ref))
         ('Notifications', const _NotificationsSection()),
+      ('Home', const _HomeChannelsSetting()),
       (
         'Connection',
         _ConnectionSection(
@@ -259,6 +261,7 @@ class SettingsPage extends HookConsumerWidget {
                     ),
                     const _FollowUpSetting(),
                     const _NotificationsSection(),
+                    const _HomeChannelsSetting(),
                     _ConnectionSection(
                       identityRecoveryPageBuilder: identityRecoveryPageBuilder,
                     ),
@@ -385,6 +388,41 @@ class _FollowUpSetting extends ConsumerWidget {
             BuzzSettingMenuOption(label: 'Queue', value: true),
           ],
           onSelected: ref.read(followUpBehavior.notifier).setQueued,
+        ),
+      ],
+    );
+  }
+}
+
+class _HomeChannelsSetting extends ConsumerWidget {
+  const _HomeChannelsSetting();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final enabled = ref.watch(homeChannelRecaps);
+    return AppListCard(
+      verticalPadding: Grid.twelve,
+      children: [
+        BuzzSettingMenu<bool>(
+          controlKey: const ValueKey('home-channel-recaps'),
+          grouped: true,
+          enabled: true,
+          label: 'Channel messages on Home',
+          value: enabled,
+          valueLabel: enabled ? 'Show' : 'Hide',
+          options: const [
+            BuzzSettingMenuOption(
+              key: ValueKey('home-channel-recaps-hide'),
+              label: 'Hide',
+              value: false,
+            ),
+            BuzzSettingMenuOption(
+              key: ValueKey('home-channel-recaps-show'),
+              label: 'Show',
+              value: true,
+            ),
+          ],
+          onSelected: ref.read(homeChannelRecaps.notifier).setEnabled,
         ),
       ],
     );

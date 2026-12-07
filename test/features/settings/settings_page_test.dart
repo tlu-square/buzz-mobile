@@ -632,6 +632,45 @@ void main() {
     debugDefaultTargetPlatformOverride = null;
   });
 
+  testWidgets('channel messages on Home are a saved choice', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+
+    _usePhoneViewport(tester);
+    Future<void> open() async {
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [savedPrefsProvider.overrideWithValue(prefs)],
+          child: MaterialApp(
+            theme: AppTheme.light(),
+            home: SettingsPage(
+              profileHeader: const SizedBox.shrink(),
+              identityRecoveryPageBuilder: (_) => const SizedBox.shrink(),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    await open();
+    final control = find.byKey(const ValueKey('home-channel-recaps'));
+    await tester.ensureVisible(control);
+    expect(find.text('Channel messages on Home'), findsOneWidget);
+    expect(find.descendant(of: control, matching: find.text('Hide')), findsOne);
+    await tester.tap(control);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('home-channel-recaps-show')));
+    await tester.pumpAndSettle();
+    expect(prefs.getBool('home-channel-recaps'), isTrue);
+
+    // The choice survives a restart.
+    await tester.pumpWidget(const SizedBox());
+    await open();
+    await tester.ensureVisible(control);
+    expect(find.descendant(of: control, matching: find.text('Show')), findsOne);
+  });
+
   testWidgets('keeps community controls out of personal settings', (
     tester,
   ) async {

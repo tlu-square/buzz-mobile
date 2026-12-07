@@ -324,6 +324,7 @@ String _sectionCount(String section, int count) {
     'Thread replies' => 'thread reply',
     'DMs' => 'DM',
     'Solo' => 'Solo update',
+    'Channels' => 'channel',
     _ => section,
   };
   if (count == 1) return '1 $label';
